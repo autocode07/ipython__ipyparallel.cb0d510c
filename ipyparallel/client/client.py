@@ -250,7 +250,7 @@ class Metadata(dict):
 
 def _is_future(f):
     """light duck-typing check for Futures"""
-    return hasattr(f, 'add_done_callback')
+    return hasattr(f, 'done') and hasattr(f, 'result') and hasattr(f, 'add_done_callback')
 
 
 class Client(HasTraits):
