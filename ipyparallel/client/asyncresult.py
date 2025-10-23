@@ -287,8 +287,7 @@ class AsyncResult(Future):
             self.set_exception(e)
 
     def _finalize_result(self, f):
-        if self.owner:
-            [self._client.results.pop(mid, None) for mid in self.msg_ids]
+        """TODO: Implement this function"""
         self._ready = True
         self._ready_event.set()
 
