@@ -856,10 +856,10 @@ class Client(HasTraits):
             if out_future and not out_future.done():
                 out_future.set_result(None)
         elif content['status'] == 'resubmitted':
+            self.results[msg_id] = self._unwrap_exception(content)
+        else:
             # TODO: handle resubmission
             pass
-        else:
-            self.results[msg_id] = self._unwrap_exception(content)
         if content['status'] != 'ok' and not content.get('engine_info'):
             # not an engine failure, don't expect output
             out_future = self._output_futures.get(msg_id)
