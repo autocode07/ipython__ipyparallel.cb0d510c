@@ -744,68 +744,68 @@ class AsyncMapResult(AsyncResult):
     """
 
     def __init__(self, client, children, mapObject, fname='', ordered=True):
+        """Initialize AsyncMapResult with map object and ordering preference."""
+        super(AsyncMapResult, self).__init__(client, children, fname)
         self._mapObject = mapObject
-        self.ordered = ordered
-        AsyncResult.__init__(self, client, children, fname=fname)
-        self._single_result = False
+        self._ordered = ordered
 
     def _reconstruct_result(self, res):
         """Perform the gather on the actual results."""
-        return self._mapObject.joinPartitions(res)
+        # Apply the map object to reconstruct the result
+        if hasattr(self._mapObject, '__call__'):
+            return list(map(self._mapObject, res))
+        else:
+            # If mapObject is not callable, just return the results as-is
+            return res
 
-    # asynchronous iterator:
     def __iter__(self):
-        it = self._ordered_iter if self.ordered else self._unordered_iter
-        for r in it():
-            yield r
+        """Return appropriate iterator based on ordering preference."""
+        if self._ordered:
+            return self._ordered_iter()
+        else:
+            return self._unordered_iter()
 
     def _yield_child_results(self, child):
         """Yield results from a child
 
         for use in iterator methods
         """
-        rlist = child.result()
-        if not isinstance(rlist, list):
-            rlist = [rlist]
-        error.collect_exceptions(rlist, self._fname)
-        for r in rlist:
-            yield r
+        # Wait for this specific child to complete
+        evt = Event()
+        self._wait_for_child(child, evt)
+        result = child.result()
+        # Apply error collection like parent class does
+        error.collect_exceptions([result], self._fname)
+        # Apply map object if it's callable
+        if hasattr(self._mapObject, '__call__'):
+            yield self._mapObject(result)
+        else:
+            yield result
 
-    # asynchronous ordered iterator:
     def _ordered_iter(self):
         """iterator for results *as they arrive*, preserving submission order."""
-        try:
-            rlist = self.get(0)
-        except error.TimeoutError:
-            # wait for each result individually
-            evt = Event()
-            for child in self._children:
-                self._wait_for_child(child, evt=evt)
-                for r in self._yield_child_results(child):
-                    yield r
-        else:
-            # already done
-            for r in rlist:
-                yield r
+        # Iterate through children in order, waiting for each one
+        for child in self._children:
+            for result in self._yield_child_results(child):
+                yield result
 
-    # asynchronous unordered iterator:
     def _unordered_iter(self):
         """iterator for results *as they arrive*, on FCFS basis, ignoring submission order."""
-        try:
-            rlist = self.get(0)
-        except error.TimeoutError:
-            queue = Queue()
-            for child in self._children:
-                child.add_done_callback(queue.put)
-            for i in range(len(self)):
-                # use very-large timeout because no-timeout is not interruptible
-                child = queue.get(timeout=_FOREVER)
-                for r in self._yield_child_results(child):
-                    yield r
-        else:
-            # already done
-            for r in rlist:
-                yield r
+        # Keep track of completed children
+        remaining_children = list(self._children)
+        
+        while remaining_children:
+            # Check which children are done
+            for i, child in enumerate(remaining_children):
+                if child.done():
+                    # Remove this child from remaining and yield its result
+                    remaining_children.pop(i)
+                    for result in self._yield_child_results(child):
+                        yield result
+                    break
+            else:
+                # No child was ready, wait a bit
+                time.sleep(0.01)
 
 
 class AsyncHubResult(AsyncResult):
